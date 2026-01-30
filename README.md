@@ -1,58 +1,230 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Multi-Tenant Event Ingestion API
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+A SaaS-style event ingestion system built with Laravel 12. Designed for IoT devices and mobile apps to send event data with multi-tenant isolation and idempotency guarantees.
 
-## About Laravel
+## Features
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+- Multi-tenant architecture with data isolation
+- Idempotent event ingestion (duplicate requests handled gracefully)
+- Background job processing for events
+- RESTful API with validation
+- Comprehensive test coverage
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+## Requirements
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+- PHP 8.2+
+- Composer
+- Node.js & npm (for frontend assets)
+- SQLite (development) or MySQL/PostgreSQL (production)
 
-## Learning Laravel
+## Local Setup
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework. You can also check out [Laravel Learn](https://laravel.com/learn), where you will be guided through building a modern Laravel application.
+### Quick Setup
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+```bash
+# Clone and install
+composer setup
+```
 
-## Laravel Sponsors
+This runs migrations, generates app key, and builds assets.
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+### Manual Setup
 
-### Premium Partners
+```bash
+# Install PHP dependencies
+composer install
 
-- **[Vehikl](https://vehikl.com)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Redberry](https://redberry.international/laravel-development)**
-- **[Active Logic](https://activelogic.com)**
+# Copy environment file
+cp .env.example .env
 
-## Contributing
+# Generate application key
+php artisan key:generate
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+# Run database migrations
+php artisan migrate
 
-## Code of Conduct
+# Install frontend dependencies and build
+npm install
+npm run build
+```
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+### Create a Test Tenant
 
-## Security Vulnerabilities
+```bash
+php artisan tinker
+>>> App\Models\Tenant::create(['key' => 'acme', 'name' => 'Acme Corp'])
+```
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+## Running the Application
+
+### Development Server
+
+```bash
+# Start all services (server, queue, logs, vite)
+composer dev
+```
+
+Or run individually:
+
+```bash
+# Start the server
+php artisan serve
+
+# Start queue worker (in separate terminal)
+php artisan queue:listen
+```
+
+The API will be available at `http://localhost:8000`
+
+## Running Tests
+
+```bash
+# Run all tests
+php artisan test
+
+# Or using composer
+composer test
+```
+
+## API Endpoints
+
+### POST /api/v1/events
+
+Ingest a new event. Idempotent - duplicate `event_uid` per tenant returns success.
+
+**Request:**
+```json
+{
+  "tenant_key": "acme",
+  "device_uid": "DEV-001",
+  "event_uid": "evt_000001",
+  "type": "location",
+  "occurred_at": "2026-01-28T08:12:11Z",
+  "payload": {
+    "lat": 48.1486,
+    "lng": 17.1077,
+    "accuracy": 12
+  }
+}
+```
+
+**Response (201 Created):**
+```json
+{
+  "success": true,
+  "message": "Event stored successfully.",
+  "data": {
+    "event_id": 1,
+    "event_uid": "evt_000001",
+    "is_new": true
+  }
+}
+```
+
+**Response (200 OK - Duplicate):**
+```json
+{
+  "success": true,
+  "message": "Event already exists (idempotent).",
+  "data": {
+    "event_id": 1,
+    "event_uid": "evt_000001",
+    "is_new": false
+  }
+}
+```
+
+### GET /api/v1/events
+
+List events with optional filters and pagination.
+
+**Query Parameters:**
+| Parameter | Required | Description |
+|-----------|----------|-------------|
+| `tenant_key` | Yes | Tenant identifier |
+| `device_uid` | No | Filter by device |
+| `type` | No | Filter by event type |
+| `page` | No | Page number (default: 1) |
+
+**Example:**
+```bash
+curl "http://localhost:8000/api/v1/events?tenant_key=acme&type=location"
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "data": {
+    "current_page": 1,
+    "data": [
+      {
+        "id": 1,
+        "event_uid": "evt_000001",
+        "type": "location",
+        "occurred_at": "2026-01-28T08:12:11.000000Z",
+        "payload": {"lat": 48.1486, "lng": 17.1077, "accuracy": 12}
+      }
+    ],
+    "per_page": 15,
+    "total": 1
+  }
+}
+```
+
+## Example Usage
+
+```bash
+# Create an event
+curl -X POST http://localhost:8000/api/v1/events \
+  -H "Content-Type: application/json" \
+  -d '{
+    "tenant_key": "acme",
+    "device_uid": "DEV-001",
+    "event_uid": "evt_000001",
+    "type": "location",
+    "occurred_at": "2026-01-28T08:12:11Z",
+    "payload": {"lat": 48.1486, "lng": 17.1077, "accuracy": 12}
+  }'
+
+# List events
+curl "http://localhost:8000/api/v1/events?tenant_key=acme"
+
+# Filter by device
+curl "http://localhost:8000/api/v1/events?tenant_key=acme&device_uid=DEV-001"
+
+# Filter by type
+curl "http://localhost:8000/api/v1/events?tenant_key=acme&type=location"
+```
+
+## Project Structure
+
+```
+app/
+├── DTOs/                    # Data Transfer Objects
+│   └── EventIngestionResult.php
+├── Http/
+│   ├── Controllers/Api/     # API Controllers
+│   │   └── EventController.php
+│   └── Requests/            # Form Requests
+│       ├── ListEventsRequest.php
+│       └── StoreEventRequest.php
+├── Jobs/                    # Background Jobs
+│   └── ProcessEventJob.php
+├── Models/                  # Eloquent Models
+│   ├── Device.php
+│   ├── Event.php
+│   └── Tenant.php
+└── Services/                # Business Logic
+    └── EventIngestionService.php
+
+docs/
+└── MULTI_TENANT_DESIGN.md   # Architecture documentation
+```
+
+## Documentation
+
+- [Multi-Tenant Design](docs/MULTI_TENANT_DESIGN.md) - Architecture decisions, data isolation, and production considerations
 
 ## License
 
